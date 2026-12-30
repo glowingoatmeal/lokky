@@ -1,17 +1,12 @@
 # lokky
 
-Single-node lock service and versioned key/value store over HTTP and JSON. Written in Go, no dependencies.
+Single-node lock service and versioned key/value store over HTTP and JSON. Written in Go, no dependencies. No replication, see [Distribution model](#distribution-model).
 
-lokky coordinates clients on different machines. The service itself runs on one node and does not replicate data. See [Distribution model](#distribution-model).
+Every key has a version. A write must include the current version, or it fails. Each write raises the version.
 
-Every key has a version. A write must include the current version, or it fails. Each write raises the version. The lock uses this.
-
-Two ways to use it:
-
-- [Run as a server](#run-as-a-server): start the binary.
-- [Use as a library](#use-as-a-library): use the client and lock in your Go program, or build lokky into your own HTTP service.
-
-**Bring your own DB.** Use lock versions as [fencing tokens](#bring-your-own-db) to reject late writes in your database.
+- [Run as a server](#run-as-a-server)
+- [Use as a library](#use-as-a-library)
+- [Bring your own DB](#bring-your-own-db): use lock versions as fencing tokens
 
 > Experimental. See [Limitations](#limitations).
 
@@ -105,9 +100,9 @@ return doWork(ctx)
 
 `Acquire` waits for the lock. `TryAcquire` does not wait and returns `client.ErrHeld` if another client holds the lock.
 
-The lease renews itself until `Release`. If the holder crashes, the server frees the lock after 30 seconds. Change this with `client.WithTTL`.
+The lease renews itself until `Release`. If the holder crashes, the server frees the lock after 30 seconds. Set another time with `client.WithTTL`.
 
-The client can lose the lock, for example when it cannot reach the server. `lease.Context()` then ends with the cause `client.ErrLost`. Stop the work when this happens.
+If the client loses the lock, `lease.Context()` ends with the cause `client.ErrLost`. Stop the work.
 
 ### Key/value client
 
@@ -133,7 +128,7 @@ The client retries network errors and 5xx responses until the context ends. Set 
 
 ### Add lokky to your HTTP service
 
-`NewHandler` returns an `http.Handler`. Mount it next to your own routes. `requireAuth` is your middleware.
+`NewHandler` returns an `http.Handler`. `requireAuth` is your middleware.
 
 ```go
 mux := http.NewServeMux()
@@ -147,7 +142,7 @@ Clients use the prefix in the URL: `client.New("https://example.com/lokky")`. To
 
 ### Build your own API on top
 
-Use the store in your handlers and choose your own routes, formats and errors.
+Use the store in your handlers.
 
 ```go
 var store lokky.KV = lokky.NewStore()
@@ -166,15 +161,15 @@ mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request 
 })
 ```
 
-`lokky.NewStore()` keeps the data inside your service. If you run several instances of your service, they need to share data, so run one lokky server and use `client.New(...)` as the store. Both implement `lokky.KV`.
+`lokky.NewStore()` keeps the data in your process. To share data between instances of your service, run one lokky server and use `client.New(...)` as the store.
 
 To use your own storage, implement `lokky.KV`.
 
 ## Bring your own DB
 
-A lock holder can freeze, lose its lock and then wake up and write. lokky cannot stop this write, because it goes to your database. Your database can stop it with a fencing token: a number that is higher for each new holder.
+A paused process can lose its lock and still write to your database later. Use a fencing token to reject this write. Each new holder gets a higher token.
 
-`lease.Version` is this token. Add `epoch` and `version` columns to your table, and check them in each write:
+`lease.Version` is the token. Add `epoch` and `version` columns to your table and check them in each write:
 
 ```go
 result, err := db.ExecContext(ctx, `
@@ -187,9 +182,9 @@ If the update changes 0 rows, a newer holder wrote first. Stop the work.
 
 ### Set the epoch
 
-A restart resets version numbers. Pass a higher `-epoch` on each start, so new versions are always higher than old ones: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
+A restart resets version numbers. Pass a higher `-epoch` on each start: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
 
-You can keep the number in the same database:
+Example with the epoch in Postgres:
 
 ```sql
 CREATE TABLE lokky_epoch (epoch bigint NOT NULL);
@@ -226,13 +221,13 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 
 **Server unavailable:** clients cannot acquire or release locks. A holder loses its lock when it cannot renew the lease within the TTL.
 
-**Server restart:** the server loses all locks. Another client can acquire a lock at once, but the old holder only notices at its next renewal, up to a third of the TTL later. If two holders can corrupt data, use [fencing tokens](#bring-your-own-db).
+**Server restart:** the server loses all locks. Another client can acquire a lock immediately. The old holder notices at its next renewal, within a third of the TTL. If two holders can corrupt data, use [fencing tokens](#bring-your-own-db).
 
 If you need high availability, use a replicated system such as etcd, Consul or ZooKeeper.
 
 ## Limitations
 
-- A lease does not stop a paused process. If a holder sleeps longer than the TTL, another client can take the lock before the first one notices. Use [fencing tokens](#bring-your-own-db).
+- If a process pauses longer than the TTL, another client can take the lock before the first one notices. Use [fencing tokens](#bring-your-own-db).
 - No limit on the number of keys. Many writes can use up the server memory.
 - No authentication. The server listens on localhost by default.
 - No fairness. Any waiter can get the lock next.
