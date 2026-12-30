@@ -9,7 +9,7 @@ Every key has a version. A write must include the current version, or it fails. 
 Two ways to use it:
 
 - [Run as a server](#run-as-a-server): start the binary.
-- [Use as a library](#use-as-a-library): import the lock, client or server in your Go program.
+- [Use as a library](#use-as-a-library): use the client and lock in your Go program, or build lokky into your own HTTP service.
 
 > Experimental. See [Limitations](#limitations).
 
@@ -114,16 +114,44 @@ err = lokkyClient.Put(ctx, "greeting", value+"!", version)
 
 The client retries network errors and 5xx responses until the context ends. Set a deadline.
 
-### Server inside your program
+### Add lokky to your HTTP service
 
-`NewHandler` returns an `http.Handler`. Add your own middleware, for example for authentication.
+`NewHandler` returns an `http.Handler`. Mount it next to your own routes. `requireAuth` is your middleware.
 
 ```go
-handler := server.NewHandler(server.NewStore())
-err := http.ListenAndServe("127.0.0.1:7070", handler)
+mux := http.NewServeMux()
+mux.HandleFunc("GET /health", healthHandler)
+
+lokkyHandler := server.NewHandler(server.NewStore())
+mux.Handle("/lokky/", requireAuth(http.StripPrefix("/lokky", lokkyHandler)))
 ```
 
-To use your own storage, implement `lokky.KV` and pass it to `NewHandler`.
+Clients use the prefix in the URL: `client.New("https://example.com/lokky")`. To send credentials, pass your own HTTP client with `client.WithHTTPClient`.
+
+### Build your own API on top
+
+Use the store in your handlers and choose your own routes, formats and errors.
+
+```go
+var store lokky.KV = server.NewStore()
+
+mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request *http.Request) {
+	value, _, err := store.Get(request.Context(), request.PathValue("name"))
+	if errors.Is(err, lokky.ErrNoKey) {
+		http.Error(writer, "setting not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(writer, "internal error", http.StatusInternalServerError)
+		return
+	}
+	fmt.Fprint(writer, value)
+})
+```
+
+`server.NewStore()` keeps the data inside your service. If you run several instances of your service, they need to share data, so run one lokky server and use `client.New(...)` as the store. Both implement `lokky.KV`.
+
+To use your own storage, implement `lokky.KV`.
 
 ## Distribution model
 
