@@ -6,7 +6,7 @@ Every key has a version. A write must include the current version, or it fails. 
 
 - [Run as a server](#run-as-a-server)
 - [Use as a library](#use-as-a-library)
-- [Bring your own DB](#bring-your-own-db): use lock versions as fencing tokens
+- [Fencing tokens](#fencing-tokens): protect your database from old lock holders
 - [When not to use lokky](#when-not-to-use-lokky): alternatives
 
 > Experimental. See [Limitations](#limitations).
@@ -54,7 +54,7 @@ curl localhost:7070/v1/put -d '{"key":"greeting","value":"hi","version":"0-1"}'
 curl localhost:7070/v1/put -d '{"key":"session","value":"abc","ttl_ms":30000}'
 ```
 
-A version has two parts: `epoch-number`. The number goes up with each write to the key. The epoch comes from the `-epoch` flag, 0 by default. See [Bring your own DB](#bring-your-own-db).
+A version has two parts: `epoch-number`. The number goes up with each write to the key. The epoch comes from the `-epoch` flag, 0 by default. See [Fencing tokens](#fencing-tokens).
 
 | Status | Code | Meaning |
 | --- | --- | --- |
@@ -166,7 +166,9 @@ mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request 
 
 To use your own storage, implement `lokky.KV`.
 
-## Bring your own DB
+## Fencing tokens
+
+*Bring your own DB*
 
 If all your work fits in one database transaction, use the database's own locks. You don't need lokky.
 
@@ -189,7 +191,7 @@ If the update changes 0 rows, a newer holder wrote first. Stop the work.
 
 ### Set the epoch
 
-A restart resets version numbers. Pass a higher `-epoch` on each start: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
+A restart drops all locks and resets version numbers. The epoch keeps versions going up across restarts, so fencing tokens from before the restart stay valid for comparison. Pass a higher `-epoch` on each start: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
 
 Example with the epoch in Postgres:
 
@@ -230,7 +232,7 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 
 Use lokky when you need a lock between several machines and don't want to run Redis or etcd only for that. lokky is one small binary, or a handler inside your own Go service.
 
-A restart of the lokky server drops all locks, so a job can run twice at the same time for a few seconds, until the first client notices and stops. This is fine for jobs that are safe to run twice, such as refreshing a cache, building a report or deleting old files. If the job writes to a database, add [fencing tokens](#bring-your-own-db). Do not use lokky if a second run does damage that you cannot reject or undo, such as charging a customer twice.
+A restart of the lokky server drops all locks. With an [epoch](#set-the-epoch), versions still go up after the restart, so your database can reject writes from clients that held a lock before it. The locks themselves are lost, because there is no replication, so a job can run twice at the same time for a few seconds, until the first client notices and stops. This is fine for jobs that are safe to run twice, such as refreshing a cache, building a report or deleting old files. If the job writes to a database, add [fencing tokens](#fencing-tokens). Do not use lokky if a second run does damage that you cannot reject or undo, such as charging a customer twice.
 
 ## Distribution model
 
@@ -246,11 +248,11 @@ A restart of the lokky server drops all locks, so a job can run twice at the sam
 
 **Server unavailable:** clients cannot acquire or release locks. A holder loses its lock when it cannot renew the lease within the TTL.
 
-**Server restart:** the server loses all locks. Another client can acquire a lock immediately. The old holder notices at its next renewal, within a third of the TTL. If two holders can corrupt data, use [fencing tokens](#bring-your-own-db).
+**Server restart:** the server loses all locks. Another client can acquire a lock immediately. The old holder notices at its next renewal, within a third of the TTL. If two holders can corrupt data, use [fencing tokens](#fencing-tokens).
 
 ## Limitations
 
-- Two clients can hold the same lock for a short time after a lease expires. Use [fencing tokens](#bring-your-own-db).
+- Two clients can hold the same lock for a short time after a lease expires. Use [fencing tokens](#fencing-tokens).
 - No limit on the number of keys. Many writes can use up the server memory.
 - No authentication. The server listens on localhost by default.
 - No fairness. Any waiter can get the lock next.
