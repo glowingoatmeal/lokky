@@ -167,9 +167,11 @@ To use your own storage, implement `lokky.KV`.
 
 ## Bring your own DB
 
-If a client freezes while it holds the lock, it can overwrite another client's data in your database.
+If all your work fits in one database transaction, use the database's own locks. You don't need lokky.
 
-Say client A holds the lock and is about to save a report. It freezes for a minute. The lock expires after 30 seconds, client B takes it and saves a newer report. Then A wakes up and runs its `UPDATE`, and the newer report is gone.
+Use lokky when the work takes longer than you want to keep a transaction open. For example, a job reads orders, calls a payment API for ten minutes and then saves a report. The lokky lock makes sure only one client runs the job at a time. The database locks the row only during the final `UPDATE`.
+
+There is one case to handle. Client A runs the job and freezes before the `UPDATE`. Its lokky lock expires, client B runs the job and saves a newer report. Then A wakes up and runs its `UPDATE`. For the database this is a normal update, so it replaces the newer report with the old one.
 
 To prevent this, store the lock version in the same row as the report. B got the lock after A, so B has a higher version. When A tries to save, the database sees a higher version in the row and skips the update. A version used this way is called a fencing token.
 
