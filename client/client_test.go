@@ -40,7 +40,7 @@ func newTestClient(t *testing.T, h http.Handler) *Client {
 }
 
 func TestClientRejectsInvalidUTF8(t *testing.T) {
-	c := newTestClient(t, server.NewHandler(server.NewStore()))
+	c := newTestClient(t, server.NewHandler(lokky.NewStore()))
 	ctx := testContext(t)
 	if err := c.Put(ctx, "k", "\xff", 0); err == nil {
 		t.Fatal("Put of invalid UTF-8 succeeded")
@@ -50,7 +50,7 @@ func TestClientRejectsInvalidUTF8(t *testing.T) {
 }
 
 func TestClientPutLostReplyIsMaybe(t *testing.T) {
-	st := server.NewStore()
+	st := lokky.NewStore()
 	h := server.NewHandler(st)
 	var calls atomic.Int32
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

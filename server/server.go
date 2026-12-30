@@ -1,4 +1,4 @@
-// Package server is the HTTP server and in-memory store.
+// Package server is the HTTP server.
 package server
 
 import (

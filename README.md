@@ -68,9 +68,9 @@ go get github.com/glowingoatmeal/lokky
 
 | Package | Contents |
 | --- | --- |
-| `lokky` | `KV` interface and errors |
+| `lokky` | `KV` interface, errors and in-memory store |
 | `lokky/client` | HTTP client and lock |
-| `lokky/server` | HTTP handler and in-memory store |
+| `lokky/server` | HTTP handler |
 
 ### Lock
 
@@ -122,7 +122,7 @@ The client retries network errors and 5xx responses until the context ends. Set 
 mux := http.NewServeMux()
 mux.HandleFunc("GET /health", healthHandler)
 
-lokkyHandler := server.NewHandler(server.NewStore())
+lokkyHandler := server.NewHandler(lokky.NewStore())
 mux.Handle("/lokky/", requireAuth(http.StripPrefix("/lokky", lokkyHandler)))
 ```
 
@@ -133,7 +133,7 @@ Clients use the prefix in the URL: `client.New("https://example.com/lokky")`. To
 Use the store in your handlers and choose your own routes, formats and errors.
 
 ```go
-var store lokky.KV = server.NewStore()
+var store lokky.KV = lokky.NewStore()
 
 mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request *http.Request) {
 	value, _, err := store.Get(request.Context(), request.PathValue("name"))
@@ -149,7 +149,7 @@ mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request 
 })
 ```
 
-`server.NewStore()` keeps the data inside your service. If you run several instances of your service, they need to share data, so run one lokky server and use `client.New(...)` as the store. Both implement `lokky.KV`.
+`lokky.NewStore()` keeps the data inside your service. If you run several instances of your service, they need to share data, so run one lokky server and use `client.New(...)` as the store. Both implement `lokky.KV`.
 
 To use your own storage, implement `lokky.KV`.
 

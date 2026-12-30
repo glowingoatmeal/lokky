@@ -18,7 +18,7 @@ import (
 func TestLockBasics(t *testing.T) { synctest.Test(t, testLockBasics) }
 
 func testLockBasics(t *testing.T) {
-	ctx, kv := testContext(t), server.NewStore()
+	ctx, kv := testContext(t), lokky.NewStore()
 	a, b := newLock(kv, "l"), newLock(kv, "l", WithPollInterval(time.Millisecond))
 
 	wantErr(t, a.Release(ctx), ErrNotHeld)
@@ -53,7 +53,7 @@ func (h *hookKV) Put(ctx context.Context, key, value string, version lokky.Versi
 // Put writes the value but returns an error.
 func TestLockRecognisesOwnWrite(t *testing.T) {
 	for _, answer := range []error{lokky.ErrMaybe, lokky.ErrVersion} {
-		ctx, st := testContext(t), server.NewStore()
+		ctx, st := testContext(t), lokky.NewStore()
 		kv := &hookKV{KV: st}
 		kv.put = func(ctx context.Context, k, v string, ver lokky.Version) error {
 			if err := st.Put(ctx, k, v, ver); err != nil {
@@ -73,7 +73,7 @@ func TestLockRecognisesOwnWrite(t *testing.T) {
 // The test cancels ctx during Put. The write arrives before or after the cleanup.
 func TestLockCancelledAcquireLeavesLockFree(t *testing.T) {
 	for _, late := range []bool{false, true} {
-		st := server.NewStore()
+		st := lokky.NewStore()
 		ctx, cancel := context.WithCancel(testContext(t))
 		var inFlight func()
 		kv := &hookKV{KV: st}
@@ -97,7 +97,7 @@ func TestLockCancelledAcquireLeavesLockFree(t *testing.T) {
 }
 
 func TestLockReleaseCanBeRetried(t *testing.T) {
-	ctx, st := testContext(t), server.NewStore()
+	ctx, st := testContext(t), lokky.NewStore()
 	kv := &hookKV{KV: st, put: st.Put}
 	l := newLock(kv, "l")
 	wantErr(t, l.Acquire(ctx), nil)
@@ -130,7 +130,7 @@ func flaky(h http.Handler) http.Handler {
 // No synctest here. Release sleeps with the mutex held, which stops the fake clock.
 func TestLockMutualExclusionOverFlakyHTTP(t *testing.T) {
 	ctx := testContext(t)
-	c := newTestClient(t, flaky(server.NewHandler(server.NewStore())))
+	c := newTestClient(t, flaky(server.NewHandler(lokky.NewStore())))
 	shared := c.NewLock("l", WithPollInterval(time.Millisecond))
 
 	const workers, rounds = 8, 10

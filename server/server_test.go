@@ -4,10 +4,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/glowingoatmeal/lokky"
 )
 
 func TestHandlerWireFormat(t *testing.T) {
-	h := NewHandler(NewStore())
+	h := NewHandler(lokky.NewStore())
 	for _, tc := range []struct {
 		method, path, body string
 		status             int

@@ -7,12 +7,13 @@ import (
 	"net/http/httptest"
 	"time"
 
+	"github.com/glowingoatmeal/lokky"
 	"github.com/glowingoatmeal/lokky/client"
 	"github.com/glowingoatmeal/lokky/server"
 )
 
 func ExampleLock() {
-	srv := httptest.NewServer(server.NewHandler(server.NewStore()))
+	srv := httptest.NewServer(server.NewHandler(lokky.NewStore()))
 	defer srv.Close()
 
 	lokkyClient, err := client.New(srv.URL)

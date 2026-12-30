@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/glowingoatmeal/lokky"
 	"github.com/glowingoatmeal/lokky/server"
 )
 
@@ -29,7 +30,7 @@ func run(addr string) error {
 
 	srv := &http.Server{
 		Addr:         addr,
-		Handler:      server.NewHandler(server.NewStore()),
+		Handler:      server.NewHandler(lokky.NewStore()),
 		ReadTimeout:  10 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  2 * time.Minute,

@@ -1,64 +1,62 @@
-package server
+package lokky
 
 import (
 	"context"
 	"sync"
-
-	"github.com/glowingoatmeal/lokky"
 )
 
 type entry struct {
 	value   string
-	version lokky.Version
+	version Version
 }
 
-// Store is an in-memory [lokky.KV]. It is safe for concurrent use.
+// Store is an in-memory [KV]. It is safe for concurrent use.
 // A restart loses all data.
 type Store struct {
 	mu      sync.RWMutex
 	entries map[string]entry
 }
 
-var _ lokky.KV = (*Store)(nil)
+var _ KV = (*Store)(nil)
 
 // NewStore returns an empty Store.
 func NewStore() *Store {
 	return &Store{entries: make(map[string]entry)}
 }
 
-// Get implements [lokky.KV].
-func (s *Store) Get(ctx context.Context, key string) (string, lokky.Version, error) {
+// Get implements [KV].
+func (s *Store) Get(ctx context.Context, key string) (string, Version, error) {
 	if err := ctx.Err(); err != nil {
 		return "", 0, err
 	}
 	if key == "" {
-		return "", 0, lokky.ErrInvalidKey
+		return "", 0, ErrInvalidKey
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, ok := s.entries[key]
 	if !ok {
-		return "", 0, lokky.ErrNoKey
+		return "", 0, ErrNoKey
 	}
 	return e.value, e.version, nil
 }
 
-// Put implements [lokky.KV]. It never returns [lokky.ErrMaybe].
-func (s *Store) Put(ctx context.Context, key, value string, version lokky.Version) error {
+// Put implements [KV]. It never returns [ErrMaybe].
+func (s *Store) Put(ctx context.Context, key, value string, version Version) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if key == "" {
-		return lokky.ErrInvalidKey
+		return ErrInvalidKey
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.entries[key]
 	if !ok && version != 0 {
-		return lokky.ErrNoKey
+		return ErrNoKey
 	}
 	if e.version != version {
-		return lokky.ErrVersion
+		return ErrVersion
 	}
 	s.entries[key] = entry{value: value, version: version + 1}
 	return nil

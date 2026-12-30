@@ -11,12 +11,12 @@ import (
 )
 
 func TestStore(t *testing.T) {
-	testKV(t, server.NewStore())
+	testKV(t, lokky.NewStore())
 }
 
 // Uses a real network and the default HTTP client.
 func TestClient(t *testing.T) {
-	srv := httptest.NewTestServer(t, server.NewHandler(server.NewStore()))
+	srv := httptest.NewTestServer(t, server.NewHandler(lokky.NewStore()))
 	srv.Start()
 	c, err := client.New(srv.URL)
 	if err != nil {
