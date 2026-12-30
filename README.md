@@ -77,16 +77,16 @@ go get github.com/glowingoatmeal/lokky
 Needs a running lokky server. Programs that use the same lock name exclude each other.
 
 ```go
-c, err := client.New("http://localhost:7070")
+lokkyClient, err := client.New("http://localhost:7070")
 if err != nil {
 	return err
 }
 
-l := client.NewLock(c, "nightly-report")
-if err := l.Acquire(ctx); err != nil {
+lock := client.NewLock(lokkyClient, "nightly-report")
+if err := lock.Acquire(ctx); err != nil {
 	return err
 }
-defer l.Release(context.WithoutCancel(ctx))
+defer lock.Release(context.WithoutCancel(ctx))
 
 // do work
 ```
@@ -96,14 +96,14 @@ defer l.Release(context.WithoutCancel(ctx))
 ### Key/value client
 
 ```go
-if err := c.Put(ctx, "greeting", "hello", 0); err != nil {
+if err := lokkyClient.Put(ctx, "greeting", "hello", 0); err != nil {
 	return err
 }
-value, version, err := c.Get(ctx, "greeting")
+value, version, err := lokkyClient.Get(ctx, "greeting")
 if err != nil {
 	return err
 }
-err = c.Put(ctx, "greeting", value+"!", version)
+err = lokkyClient.Put(ctx, "greeting", value+"!", version)
 ```
 
 | Error | Meaning |
@@ -119,8 +119,8 @@ The client retries network errors and 5xx responses until the context ends. Set 
 `NewHandler` returns an `http.Handler`. Add your own middleware, for example for authentication.
 
 ```go
-h := server.NewHandler(server.NewStore())
-err := http.ListenAndServe("127.0.0.1:7070", h)
+handler := server.NewHandler(server.NewStore())
+err := http.ListenAndServe("127.0.0.1:7070", handler)
 ```
 
 To use your own storage, implement `lokky.KV` and pass it to `NewHandler`.
