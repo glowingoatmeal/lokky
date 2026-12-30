@@ -14,23 +14,26 @@ const maxBodyBytes = 1 << 20
 
 // NewHandler serves kv over HTTP:
 //
-//	GET /v1/keys/{key}
-//	PUT /v1/keys/{key}   {"value": "...", "version": 0}
+//	POST /v1/get   {"key": "..."}
+//	POST /v1/put   {"key": "...", "value": "...", "version": 0}
 //
 // There is no authentication.
 func NewHandler(kv lokky.KV) http.Handler {
 	h := &handler{kv: kv}
 	mux := http.NewServeMux()
-	// {key} does not match the key "/", {key...} does.
-	mux.HandleFunc("GET "+internal.KeysPath+"{key...}", h.get)
-	mux.HandleFunc("PUT "+internal.KeysPath+"{key...}", h.put)
+	mux.HandleFunc("POST "+internal.GetPath, h.get)
+	mux.HandleFunc("POST "+internal.PutPath, h.put)
 	return mux
 }
 
 type handler struct{ kv lokky.KV }
 
 func (h *handler) get(w http.ResponseWriter, r *http.Request) {
-	value, version, err := h.kv.Get(r.Context(), r.PathValue("key"))
+	var req internal.GetRequest
+	if !readJSON(w, r, &req) {
+		return
+	}
+	value, version, err := h.kv.Get(r.Context(), req.Key)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -40,27 +43,34 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 	var req internal.PutRequest
-	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	if err := json.UnmarshalRead(body, &req, json.RejectUnknownMembers(true)); err != nil {
-		if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
-			writeJSON(w, http.StatusRequestEntityTooLarge, internal.Error{Code: internal.CodeTooLarge, Message: "request body is too large"})
-			return
-		}
-		writeJSON(w, http.StatusBadRequest, internal.Error{Code: internal.CodeBadRequest, Message: "invalid JSON body: " + err.Error()})
+	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := h.kv.Put(r.Context(), r.PathValue("key"), req.Value, req.Version); err != nil {
+	if err := h.kv.Put(r.Context(), req.Key, req.Value, req.Version); err != nil {
 		writeError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, internal.PutResponse{Version: req.Version + 1})
+	w.WriteHeader(http.StatusOK)
+}
+
+// readJSON decodes the body into req. On failure it writes an error and returns
+// false.
+func readJSON(w http.ResponseWriter, r *http.Request, req any) bool {
+	body := http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	err := json.UnmarshalRead(body, req, json.RejectUnknownMembers(true))
+	if err == nil {
+		return true
+	}
+	if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		writeJSON(w, http.StatusRequestEntityTooLarge, internal.Error{Code: internal.CodeTooLarge, Message: "request body is too large"})
+		return false
+	}
+	writeJSON(w, http.StatusBadRequest, internal.Error{Code: internal.CodeBadRequest, Message: "invalid JSON body: " + err.Error()})
+	return false
 }
 
 func writeError(w http.ResponseWriter, err error) {
 	status, code := http.StatusInternalServerError, internal.CodeInternal
-	if errors.Is(err, lokky.ErrInvalidKey) {
-		status, code = http.StatusBadRequest, internal.CodeBadRequest
-	}
 	for _, we := range internal.Errors {
 		if errors.Is(err, we.Err) {
 			status, code = we.Status, we.Code

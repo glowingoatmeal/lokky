@@ -7,14 +7,18 @@ import (
 	"github.com/glowingoatmeal/lokky"
 )
 
-// KeysPath is the URL prefix for keys.
-const KeysPath = "/v1/keys/"
+// URL paths.
+const (
+	GetPath = "/v1/get"
+	PutPath = "/v1/put"
+)
 
 // Error codes used in [Error].
 const (
 	CodeNoKey      = "no_key"
 	CodeVersion    = "version_mismatch"
 	CodeMaybe      = "maybe"
+	CodeInvalidKey = "invalid_key"
 	CodeBadRequest = "bad_request"
 	CodeTooLarge   = "too_large"
 	CodeInternal   = "internal"
@@ -29,22 +33,24 @@ var Errors = []struct {
 	{lokky.ErrNoKey, http.StatusNotFound, CodeNoKey},
 	{lokky.ErrVersion, http.StatusConflict, CodeVersion},
 	{lokky.ErrMaybe, http.StatusConflict, CodeMaybe},
+	{lokky.ErrInvalidKey, http.StatusBadRequest, CodeInvalidKey},
 }
 
-// GetResponse is the response to GET.
+// GetRequest is the body of a get request.
+type GetRequest struct {
+	Key string `json:"key"`
+}
+
+// GetResponse is the response to a get request.
 type GetResponse struct {
 	Value   string        `json:"value"`
 	Version lokky.Version `json:"version"`
 }
 
-// PutRequest is the body of PUT.
+// PutRequest is the body of a put request.
 type PutRequest struct {
+	Key     string        `json:"key"`
 	Value   string        `json:"value"`
-	Version lokky.Version `json:"version"`
-}
-
-// PutResponse is the response to PUT.
-type PutResponse struct {
 	Version lokky.Version `json:"version"`
 }
 

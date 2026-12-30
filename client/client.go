@@ -79,22 +79,19 @@ func defaultHTTPClient() *http.Client {
 // Get implements [lokky.KV].
 func (c *Client) Get(ctx context.Context, key string) (string, lokky.Version, error) {
 	var resp internal.GetResponse
-	if _, err := c.do(ctx, http.MethodGet, key, nil, &resp); err != nil {
+	if _, err := c.do(ctx, internal.GetPath, internal.GetRequest{Key: key}, &resp); err != nil {
 		return "", 0, err
 	}
 	return resp.Value, resp.Version, nil
 }
 
-// Put implements [lokky.KV]. The value must be valid UTF-8.
+// Put implements [lokky.KV]. The key and value must be valid UTF-8.
 //
 // It returns [lokky.ErrMaybe] on a version mismatch after a retry. If ctx ends,
 // the server may still apply the write.
 func (c *Client) Put(ctx context.Context, key, value string, version lokky.Version) error {
-	body, err := json.Marshal(internal.PutRequest{Value: value, Version: version})
-	if err != nil {
-		return fmt.Errorf("lokky: encode request: %w", err)
-	}
-	retried, err := c.do(ctx, http.MethodPut, key, body, &internal.PutResponse{})
+	req := internal.PutRequest{Key: key, Value: value, Version: version}
+	retried, err := c.do(ctx, internal.PutPath, req, nil)
 	if retried && errors.Is(err, lokky.ErrVersion) {
 		return lokky.ErrMaybe
 	}
@@ -102,14 +99,14 @@ func (c *Client) Put(ctx context.Context, key, value string, version lokky.Versi
 }
 
 // do sends a request and retries until ctx ends.
-func (c *Client) do(ctx context.Context, method, key string, body []byte, out any) (retried bool, err error) {
-	if err := lokky.CheckKey(key); err != nil {
-		return false, err
+func (c *Client) do(ctx context.Context, path string, in, out any) (retried bool, err error) {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return false, fmt.Errorf("lokky: encode request: %w", err)
 	}
-	target := c.baseURL + internal.KeysPath + url.PathEscape(key)
 	backoff := minBackoff
 	for {
-		retryable, err := c.attempt(ctx, method, target, body, out)
+		retryable, err := c.attempt(ctx, path, body, out)
 		if !retryable {
 			return retried, err
 		}
@@ -122,14 +119,12 @@ func (c *Client) do(ctx context.Context, method, key string, body []byte, out an
 }
 
 // attempt sends one request.
-func (c *Client) attempt(ctx context.Context, method, target string, body []byte, out any) (retryable bool, err error) {
-	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+func (c *Client) attempt(ctx context.Context, path string, body []byte, out any) (retryable bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, bytes.NewReader(body))
 	if err != nil {
 		return false, fmt.Errorf("lokky: build request: %w", err)
 	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return true, err
@@ -139,6 +134,12 @@ func (c *Client) attempt(ctx context.Context, method, target string, body []byte
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return true, fmt.Errorf("read response: %w", err)
+	}
+	if resp.StatusCode == http.StatusOK && out == nil {
+		if len(data) > 0 {
+			return false, errors.New("lokky: unexpected response body, check the base URL")
+		}
+		return false, nil
 	}
 	if resp.StatusCode == http.StatusOK {
 		if err := json.Unmarshal(data, out); err != nil {

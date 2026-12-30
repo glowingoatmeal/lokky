@@ -86,8 +86,8 @@ func (l *Lock) TryAcquire(ctx context.Context) (bool, error) {
 	}
 	won := err == nil
 	if errors.Is(err, lokky.ErrMaybe) || errors.Is(err, lokky.ErrVersion) {
-		// Check if the server applied our write. A proxy can resend PUT, so
-		// check on ErrVersion too.
+		// Check if the server applied our write. A proxy can resend the
+		// request, so check on ErrVersion too.
 		won, err = l.holds(ctx, token)
 	}
 	if err != nil {

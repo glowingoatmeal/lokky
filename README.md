@@ -2,7 +2,7 @@
 
 Versioned key/value store and distributed lock over HTTP and JSON. Written in Go, no dependencies.
 
-Every key has a version. A write must include the current version, or it fails. The lock uses this.
+Every key has a version. A write must include the current version, or it fails. Each write adds 1 to the version. The lock uses this.
 
 Two ways to use it:
 
@@ -23,39 +23,40 @@ lokky -addr 127.0.0.1:7070
 Create a key. Version 0 means the key must not exist:
 
 ```sh
-curl -X PUT localhost:7070/v1/keys/greeting -d '{"value":"hello","version":0}'
-# {"version":1}
+curl localhost:7070/v1/put -d '{"key":"greeting","value":"hello","version":0}'
+# 200 OK
 ```
 
 Read it:
 
 ```sh
-curl localhost:7070/v1/keys/greeting
+curl localhost:7070/v1/get -d '{"key":"greeting"}'
 # {"value":"hello","version":1}
 ```
 
 Update it with the current version:
 
 ```sh
-curl -X PUT localhost:7070/v1/keys/greeting -d '{"value":"hi","version":1}'
-# {"version":2}
+curl localhost:7070/v1/put -d '{"key":"greeting","value":"hi","version":1}'
+# 200 OK
 ```
 
 ### API
 
 | Request | Body | Success |
 | --- | --- | --- |
-| `GET /v1/keys/{key}` | | `200 {"value":"hello","version":1}` |
-| `PUT /v1/keys/{key}` | `{"value":"hi","version":1}` | `200 {"version":2}` |
+| `POST /v1/get` | `{"key":"greeting"}` | `200 {"value":"hello","version":1}` |
+| `POST /v1/put` | `{"key":"greeting","value":"hi","version":1}` | `200`, empty body |
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `bad_request` | The key or JSON is not valid. |
+| 400 | `bad_request` | The JSON is not valid. |
+| 400 | `invalid_key` | The key is empty. |
 | 404 | `no_key` | The key does not exist. |
 | 409 | `version_mismatch` | The version does not match. The server wrote nothing. |
 | 413 | `too_large` | The body is over 1 MiB. |
 
-Errors look like `{"code":"no_key","message":"..."}`. Percent-encode keys, including `/`. Values must be valid UTF-8.
+Errors look like `{"code":"no_key","message":"..."}`. Keys and values must be valid UTF-8.
 
 ## Use as a library
 

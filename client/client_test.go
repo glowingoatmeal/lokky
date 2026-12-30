@@ -87,6 +87,15 @@ func testClientStopsWithContext(t *testing.T) {
 	}
 }
 
+func TestClientPutRejectsOtherServer(t *testing.T) {
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>"))
+	}))
+	if err := c.Put(testContext(t), "k", "v", 0); err == nil {
+		t.Fatal("Put to another server succeeded")
+	}
+}
+
 func TestClientWrongBaseURL(t *testing.T) {
 	c := newTestClient(t, http.NotFoundHandler())
 	_, _, err := c.Get(testContext(t), "k")

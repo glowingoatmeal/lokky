@@ -31,8 +31,8 @@ func (s *Store) Get(ctx context.Context, key string) (string, lokky.Version, err
 	if err := ctx.Err(); err != nil {
 		return "", 0, err
 	}
-	if err := lokky.CheckKey(key); err != nil {
-		return "", 0, err
+	if key == "" {
+		return "", 0, lokky.ErrInvalidKey
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -48,8 +48,8 @@ func (s *Store) Put(ctx context.Context, key, value string, version lokky.Versio
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if err := lokky.CheckKey(key); err != nil {
-		return err
+	if key == "" {
+		return lokky.ErrInvalidKey
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

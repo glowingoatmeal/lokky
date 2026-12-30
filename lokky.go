@@ -23,7 +23,7 @@ var (
 	// Call Get to check.
 	ErrMaybe = errors.New("lokky: write result unknown")
 
-	// ErrInvalidKey means the key is "", "." or "..".
+	// ErrInvalidKey means the key is empty.
 	ErrInvalidKey = errors.New("lokky: invalid key")
 )
 
@@ -35,12 +35,4 @@ type KV interface {
 	// Put writes value if version matches the current version of key.
 	// The new version is version+1. Use version 0 to create a key.
 	Put(ctx context.Context, key, value string, version Version) error
-}
-
-// CheckKey returns ErrInvalidKey if a URL path cannot hold key.
-func CheckKey(key string) error {
-	if key == "" || key == "." || key == ".." {
-		return ErrInvalidKey
-	}
-	return nil
 }

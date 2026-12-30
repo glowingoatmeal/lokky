@@ -45,10 +45,10 @@ func testKV(t *testing.T, kv lokky.KV) {
 	if value != "b" || version != 2 || err != nil {
 		t.Fatalf("Get = %q, %d, %v; want b, 2, nil", value, version, err)
 	}
-	for _, key := range []string{"", ".", ".."} {
-		wantErr(t, kv.Put(ctx, key, "x", 0), lokky.ErrInvalidKey)
-	}
-	for _, key := range []string{"a/b", "a//b", "/", "a b", "a?b#c", "100%", "%2F", "ключ", "a/../b"} {
+	wantErr(t, kv.Put(ctx, "", "x", 0), lokky.ErrInvalidKey)
+	_, _, err = kv.Get(ctx, "")
+	wantErr(t, err, lokky.ErrInvalidKey)
+	for _, key := range []string{".", "..", "a/b", "/", `"`, "a\nb", "a b", "a?b#c", "100%", "%2F", "ключ", "a/../b"} {
 		if err := kv.Put(ctx, key, key, 0); err != nil {
 			t.Errorf("Put(%q): %v", key, err)
 		}
