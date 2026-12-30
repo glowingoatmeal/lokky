@@ -1,4 +1,5 @@
-// Package lokky is a versioned key/value store and distributed lock over HTTP.
+// Package lokky is a single-node lock service and versioned key/value store
+// over HTTP.
 //
 // This package holds the KV interface and errors.
 // See client for the HTTP client and lock, and server for the HTTP server.

@@ -1,6 +1,8 @@
 # lokky
 
-Versioned key/value store and distributed lock over HTTP and JSON. Written in Go, no dependencies.
+Single-node lock service and versioned key/value store over HTTP and JSON. Written in Go, no dependencies.
+
+lokky coordinates clients on different machines. The service itself runs on one node and does not replicate data. See [Distribution model](#distribution-model).
 
 Every key has a version. A write must include the current version, or it fails. Each write adds 1 to the version. The lock uses this.
 
@@ -123,10 +125,28 @@ err := http.ListenAndServe("127.0.0.1:7070", h)
 
 To use your own storage, implement `lokky.KV` and pass it to `NewHandler`.
 
+## Distribution model
+
+| Property | Support |
+| --- | --- |
+| Clients | Many, on any machine that can reach the server |
+| Server | Single node |
+| Consistency | Linearizable reads and writes |
+| Replication | No |
+| Sharding | No |
+| Failover | No. The server is a single point of failure. |
+| Durability | No. The server keeps data in memory only. |
+
+**Server unavailable:** clients cannot acquire or release locks. They retry until their context ends.
+
+**Server restart:** the server loses all locks. A second client can then acquire a lock while the first client still works under it. Do not use lokky where this can corrupt data.
+
+If you need high availability, use a replicated system such as etcd, Consul or ZooKeeper.
+
 ## Limitations
 
 - No leases. If the holder crashes, the lock stays held until you reset the key.
-- One server, in memory. A restart loses all keys and locks.
+- No limit on the number of keys. Many writes can use up the server memory.
 - No authentication. The server listens on localhost by default.
 - No fairness. Any waiter can get the lock next.
 

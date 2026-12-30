@@ -19,10 +19,12 @@ const (
 // ErrNotHeld means the caller does not hold the lock.
 var ErrNotHeld = errors.New("lokky: lock not held")
 
-// Lock is a distributed lock. Locks with the same name and KV exclude each other.
+// Lock is a lock shared between processes. Locks with the same name and KV
+// exclude each other.
 // It is safe for concurrent use and not reentrant.
 //
-// There is no lease. If the holder crashes, the lock stays held.
+// There is no lease. If the holder crashes, the lock stays held. If the server
+// restarts, it loses the lock.
 type Lock struct {
 	kv   lokky.KV
 	name string

@@ -1,4 +1,4 @@
-// Package client is the HTTP client and distributed lock.
+// Package client is the HTTP client and lock.
 package client
 
 import (
