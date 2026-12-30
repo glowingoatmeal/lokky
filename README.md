@@ -222,7 +222,7 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 
 Use lokky to try out locks, leases and fencing tokens, or for a proof of concept that needs a lock between several machines without setting up Redis or etcd. lokky is one small binary, or a handler inside your own Go service.
 
-A restart of the lokky server drops all locks. With an [epoch](#set-the-epoch), versions still go up after the restart, so your database can reject writes from clients that held a lock before it. The locks themselves are lost, because there is no replication, so a job can run twice at the same time for a few seconds, until the first client notices and stops. This is fine for jobs that are safe to run twice, such as refreshing a cache, building a report or deleting old files. If the job writes to a database, add [fencing tokens](#fencing-tokens). Do not use lokky if a second run does damage that you cannot reject or undo, such as charging a customer twice.
+A restart of the lokky server drops all locks. With an [epoch](#set-the-epoch), versions still go up after the restart, so your database can reject writes from clients that held a lock before it. The locks themselves are lost, because there is no replication. 
 
 ## Distribution model
 
