@@ -7,6 +7,7 @@ Every key has a version. A write must include the current version, or it fails. 
 - [Run as a server](#run-as-a-server)
 - [Use as a library](#use-as-a-library)
 - [Bring your own DB](#bring-your-own-db): use lock versions as fencing tokens
+- [When not to use lokky](#when-not-to-use-lokky): alternatives
 
 > Experimental. See [Limitations](#limitations).
 
@@ -213,6 +214,22 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 - Use the script as the container command. Kubernetes restarts a crashed container with the same flags, so do not write a fixed `-epoch` in the YAML.
 - Run one replica in a StatefulSet. A Deployment runs the old and the new pod together during an update. Set `strategy: Recreate` if you use one.
 
+## When not to use lokky
+
+| Your case | Use instead |
+| --- | --- |
+| All the work fits in one database transaction | Row locks, for example `SELECT ... FOR UPDATE` |
+| You already run Postgres and have a few long jobs | Advisory locks (`pg_advisory_lock`). Each lock keeps one database connection open for the whole job. |
+| Workers take jobs from a table | `SELECT ... FOR UPDATE SKIP LOCKED`, or a job queue |
+| All the code runs in one process | `sync.Mutex` |
+| All the processes run on one machine | A file lock (`flock`) |
+| A Kubernetes CronJob must not overlap with its previous run | `concurrencyPolicy: Forbid` |
+| Locks must keep working when a server fails | etcd, Consul or ZooKeeper |
+| Data must survive a restart | A database, or etcd |
+| You already run Redis | A Redis lock (`SET key value NX PX 30000`). You have to write the renewal and the safe release yourself, or use a library. |
+
+lokky fits when several machines share long jobs, you want a small server with a Go client, and you can accept that a restart drops all locks.
+
 ## Distribution model
 
 | Property | Support |
@@ -228,8 +245,6 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 **Server unavailable:** clients cannot acquire or release locks. A holder loses its lock when it cannot renew the lease within the TTL.
 
 **Server restart:** the server loses all locks. Another client can acquire a lock immediately. The old holder notices at its next renewal, within a third of the TTL. If two holders can corrupt data, use [fencing tokens](#bring-your-own-db).
-
-If you need high availability, use a replicated system such as etcd, Consul or ZooKeeper.
 
 ## Limitations
 
