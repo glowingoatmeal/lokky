@@ -6,10 +6,8 @@ Every key has a version. A write must include the current version, or it fails. 
 
 - [Run as a server](#run-as-a-server)
 - [Use as a library](#use-as-a-library)
-- [Fencing tokens](#fencing-tokens): protect your database from old lock holders
-- [When not to use lokky](#when-not-to-use-lokky): alternatives
-
-> The server is for experiments and proofs of concept. For production, see [When not to use lokky](#when-not-to-use-lokky).
+- [Fencing tokens](#fencing-tokens)
+- [When not to use lokky](#when-not-to-use-lokky)
 
 ## Run as a server
 
@@ -206,11 +204,6 @@ exec lokky -addr 0.0.0.0:7070 -epoch "$epoch"
 If the database is down, the script stops and lokky does not start.
 
 If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoch))`.
-
-### Kubernetes
-
-- Use the script as the container command. Kubernetes restarts a crashed container with the same flags, so do not write a fixed `-epoch` in the YAML.
-- Run one replica in a StatefulSet. A Deployment runs the old and the new pod together during an update. Set `strategy: Recreate` if you use one.
 
 ## When not to use lokky
 
