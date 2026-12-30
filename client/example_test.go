@@ -22,7 +22,7 @@ func ExampleLock() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	lock := client.NewLock(lokkyClient, "nightly-report")
+	lock := lokkyClient.NewLock("nightly-report")
 	if err := lock.Acquire(ctx); err != nil {
 		log.Fatal(err)
 	}

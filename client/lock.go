@@ -19,8 +19,8 @@ const (
 // ErrNotHeld means the caller does not hold the lock.
 var ErrNotHeld = errors.New("lokky: lock not held")
 
-// Lock is a lock shared between processes. Locks with the same name and KV
-// exclude each other.
+// Lock is a lock shared between processes. Locks with the same name
+// on the same server exclude each other.
 // It is safe for concurrent use and not reentrant.
 //
 // There is no lease. If the holder crashes, the lock stays held. If the server
@@ -48,8 +48,13 @@ func WithPollInterval(d time.Duration) LockOption {
 	}
 }
 
-// NewLock returns a Lock stored in kv under the key name.
-func NewLock(kv lokky.KV, name string, opts ...LockOption) *Lock {
+// NewLock returns a lock with the given name. The server stores it under the
+// key name.
+func (c *Client) NewLock(name string, opts ...LockOption) *Lock {
+	return newLock(c, name, opts...)
+}
+
+func newLock(kv lokky.KV, name string, opts ...LockOption) *Lock {
 	l := &Lock{kv: kv, name: name, poll: defaultPollInterval}
 	for _, opt := range opts {
 		opt(l)

@@ -19,7 +19,7 @@ func TestLockBasics(t *testing.T) { synctest.Test(t, testLockBasics) }
 
 func testLockBasics(t *testing.T) {
 	ctx, kv := testContext(t), server.NewStore()
-	a, b := NewLock(kv, "l"), NewLock(kv, "l", WithPollInterval(time.Millisecond))
+	a, b := newLock(kv, "l"), newLock(kv, "l", WithPollInterval(time.Millisecond))
 
 	wantErr(t, a.Release(ctx), ErrNotHeld)
 	wantErr(t, a.Acquire(ctx), nil)
@@ -62,7 +62,7 @@ func TestLockRecognisesOwnWrite(t *testing.T) {
 			kv.put = st.Put
 			return answer
 		}
-		l := NewLock(kv, "l")
+		l := newLock(kv, "l")
 		if ok, err := l.TryAcquire(ctx); !ok || err != nil {
 			t.Fatalf("after %v: TryAcquire = %v, %v; want true, nil", answer, ok, err)
 		}
@@ -86,11 +86,11 @@ func TestLockCancelledAcquireLeavesLockFree(t *testing.T) {
 			cancel()
 			return ctx.Err()
 		}
-		wantErr(t, NewLock(kv, "l").Acquire(ctx), context.Canceled)
+		wantErr(t, newLock(kv, "l").Acquire(ctx), context.Canceled)
 		if late {
 			inFlight()
 		}
-		if ok, err := NewLock(st, "l").TryAcquire(testContext(t)); !ok || err != nil {
+		if ok, err := newLock(st, "l").TryAcquire(testContext(t)); !ok || err != nil {
 			t.Fatalf("late=%v: TryAcquire = %v, %v; want true, nil", late, ok, err)
 		}
 	}
@@ -99,7 +99,7 @@ func TestLockCancelledAcquireLeavesLockFree(t *testing.T) {
 func TestLockReleaseCanBeRetried(t *testing.T) {
 	ctx, st := testContext(t), server.NewStore()
 	kv := &hookKV{KV: st, put: st.Put}
-	l := NewLock(kv, "l")
+	l := newLock(kv, "l")
 	wantErr(t, l.Acquire(ctx), nil)
 	kv.put = func(ctx context.Context, k, v string, ver lokky.Version) error {
 		kv.put = st.Put
@@ -131,7 +131,7 @@ func flaky(h http.Handler) http.Handler {
 func TestLockMutualExclusionOverFlakyHTTP(t *testing.T) {
 	ctx := testContext(t)
 	c := newTestClient(t, flaky(server.NewHandler(server.NewStore())))
-	shared := NewLock(c, "l", WithPollInterval(time.Millisecond))
+	shared := c.NewLock("l", WithPollInterval(time.Millisecond))
 
 	const workers, rounds = 8, 10
 	var holders atomic.Int32
@@ -139,7 +139,7 @@ func TestLockMutualExclusionOverFlakyHTTP(t *testing.T) {
 	for i := range workers {
 		l := shared // half of the workers share one Lock
 		if i%2 == 0 {
-			l = NewLock(c, "l", WithPollInterval(time.Millisecond))
+			l = c.NewLock("l", WithPollInterval(time.Millisecond))
 		}
 		wg.Go(func() {
 			for range rounds {

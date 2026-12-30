@@ -82,7 +82,7 @@ if err != nil {
 	return err
 }
 
-lock := client.NewLock(lokkyClient, "nightly-report")
+lock := lokkyClient.NewLock("nightly-report")
 if err := lock.Acquire(ctx); err != nil {
 	return err
 }
