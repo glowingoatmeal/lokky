@@ -49,9 +49,10 @@ type GetResponse struct {
 
 // PutRequest is the body of a put request.
 type PutRequest struct {
-	Key     string        `json:"key"`
-	Value   string        `json:"value"`
-	Version lokky.Version `json:"version"`
+	Key       string        `json:"key"`
+	Value     string        `json:"value"`
+	Version   lokky.Version `json:"version"`
+	TTLMillis uint32        `json:"ttl_ms,omitzero"` // 0 means no limit
 }
 
 // Error is the body of an error response.

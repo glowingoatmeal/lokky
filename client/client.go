@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
@@ -90,7 +91,17 @@ func (c *Client) Get(ctx context.Context, key string) (string, lokky.Version, er
 // It returns [lokky.ErrMaybe] on a version mismatch after a retry. If ctx ends,
 // the server may still apply the write.
 func (c *Client) Put(ctx context.Context, key, value string, version lokky.Version) error {
-	req := internal.PutRequest{Key: key, Value: value, Version: version}
+	return c.PutTTL(ctx, key, value, version, 0)
+}
+
+// PutTTL implements [lokky.KV]. It rounds ttl up to a millisecond. The maximum
+// is 49 days.
+func (c *Client) PutTTL(ctx context.Context, key, value string, version lokky.Version, ttl time.Duration) error {
+	millis := (ttl + time.Millisecond - 1) / time.Millisecond
+	if ttl < 0 || millis > math.MaxUint32 {
+		return lokky.ErrInvalidTTL
+	}
+	req := internal.PutRequest{Key: key, Value: value, Version: version, TTLMillis: uint32(millis)}
 	retried, err := c.do(ctx, internal.PutPath, req, nil)
 	if retried && errors.Is(err, lokky.ErrVersion) {
 		return lokky.ErrMaybe

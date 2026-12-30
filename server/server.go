@@ -5,6 +5,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/glowingoatmeal/lokky"
 	"github.com/glowingoatmeal/lokky/internal"
@@ -15,7 +16,7 @@ const maxBodyBytes = 1 << 20
 // NewHandler serves kv over HTTP:
 //
 //	POST /v1/get   {"key": "..."}
-//	POST /v1/put   {"key": "...", "value": "...", "version": 0}
+//	POST /v1/put   {"key": "...", "value": "...", "version": 0, "ttl_ms": 0}
 //
 // There is no authentication.
 func NewHandler(kv lokky.KV) http.Handler {
@@ -46,7 +47,8 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if err := h.kv.Put(r.Context(), req.Key, req.Value, req.Version); err != nil {
+	ttl := time.Duration(req.TTLMillis) * time.Millisecond
+	if err := h.kv.PutTTL(r.Context(), req.Key, req.Value, req.Version, ttl); err != nil {
 		writeError(w, err)
 		return
 	}

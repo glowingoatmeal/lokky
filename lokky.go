@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 )
 
 // Version is the number of writes made to a key. Version 0 means no key.
@@ -27,6 +28,9 @@ var (
 
 	// ErrInvalidKey means the key is empty.
 	ErrInvalidKey = errors.New("lokky: invalid key")
+
+	// ErrInvalidTTL means the TTL is negative or too large.
+	ErrInvalidTTL = errors.New("lokky: invalid TTL")
 )
 
 // KV is a versioned key/value store.
@@ -37,11 +41,16 @@ type KV interface {
 	// Put writes value if version matches the current version of key.
 	// The new version is version+1. Use version 0 to create a key.
 	Put(ctx context.Context, key, value string, version Version) error
+
+	// PutTTL is Put with a time limit. After ttl, the store clears the value
+	// and adds 1 to the version. A ttl of 0 means no limit.
+	PutTTL(ctx context.Context, key, value string, version Version, ttl time.Duration) error
 }
 
 type entry struct {
 	value   string
 	version Version
+	expires time.Time // zero if the entry does not expire
 }
 
 // Store is an in-memory [KV]. It is safe for concurrent use.
@@ -68,7 +77,7 @@ func (s *Store) Get(ctx context.Context, key string) (string, Version, error) {
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	e, ok := s.entries[key]
+	e, ok := s.load(key)
 	if !ok {
 		return "", 0, ErrNoKey
 	}
@@ -77,21 +86,43 @@ func (s *Store) Get(ctx context.Context, key string) (string, Version, error) {
 
 // Put implements [KV]. It never returns [ErrMaybe].
 func (s *Store) Put(ctx context.Context, key, value string, version Version) error {
+	return s.PutTTL(ctx, key, value, version, 0)
+}
+
+// PutTTL implements [KV]. It never returns [ErrMaybe].
+func (s *Store) PutTTL(ctx context.Context, key, value string, version Version, ttl time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if key == "" {
 		return ErrInvalidKey
 	}
+	if ttl < 0 {
+		return ErrInvalidTTL
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.entries[key]
+	e, ok := s.load(key)
 	if !ok && version != 0 {
 		return ErrNoKey
 	}
 	if e.version != version {
 		return ErrVersion
 	}
-	s.entries[key] = entry{value: value, version: version + 1}
+	e = entry{value: value, version: version + 1}
+	if ttl > 0 {
+		e.expires = time.Now().Add(ttl)
+	}
+	s.entries[key] = e
 	return nil
+}
+
+// load returns the entry for key. An expired entry has no value and version+1.
+// The caller must hold s.mu.
+func (s *Store) load(key string) (entry, bool) {
+	e, ok := s.entries[key]
+	if !e.expires.IsZero() && time.Now().After(e.expires) {
+		return entry{version: e.version + 1}, true
+	}
+	return e, ok
 }

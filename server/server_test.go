@@ -23,6 +23,8 @@ func TestHandlerWireFormat(t *testing.T) {
 		{"POST", "/v1/put", `{"value":"v"}`, 400, `"code":"invalid_key"`},
 		{"POST", "/v1/put", `{"key":"k","valeu":"v"}`, 400, `"code":"bad_request"`},
 		{"POST", "/v1/put", `{"key":"a","key":"b"}`, 400, `"code":"bad_request"`},
+		{"POST", "/v1/put", `{"key":"t","value":"v","ttl_ms":1000}`, 200, ""},
+		{"POST", "/v1/put", `{"key":"t","value":"v","ttl_ms":-1}`, 400, `"code":"bad_request"`},
 		{"POST", "/v1/put", `nope`, 400, `"code":"bad_request"`},
 		{"POST", "/v1/get", ``, 400, `"code":"bad_request"`},
 		{"POST", "/v1/put", `{"value":"` + strings.Repeat("x", maxBodyBytes) + `"}`, 413, `"code":"too_large"`},

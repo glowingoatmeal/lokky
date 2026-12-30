@@ -50,6 +50,12 @@ curl localhost:7070/v1/put -d '{"key":"greeting","value":"hi","version":1}'
 | `POST /v1/get` | `{"key":"greeting"}` | `200 {"value":"hello","version":1}` |
 | `POST /v1/put` | `{"key":"greeting","value":"hi","version":1}` | `200`, empty body |
 
+`put` also accepts `ttl_ms`. After this time, the server clears the value and adds 1 to the version:
+
+```sh
+curl localhost:7070/v1/put -d '{"key":"session","value":"abc","version":0,"ttl_ms":30000}'
+```
+
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 400 | `bad_request` | The JSON is not valid. |
@@ -83,15 +89,21 @@ if err != nil {
 }
 
 lock := lokkyClient.NewLock("nightly-report")
-if err := lock.Acquire(ctx); err != nil {
+lease, err := lock.Acquire(ctx)
+if err != nil {
 	return err
 }
-defer lock.Release(context.WithoutCancel(ctx))
+defer lease.Release(context.WithoutCancel(ctx))
 
-// do work
+ctx = lease.Context() // ends if the client loses the lock
+return doWork(ctx)
 ```
 
-`Acquire` waits for the lock. `TryAcquire` does not wait.
+`Acquire` waits for the lock. `TryAcquire` does not wait and returns `client.ErrHeld` if another client holds the lock.
+
+The lease renews itself until `Release`. If the holder crashes, the server frees the lock after 30 seconds. Change this with `client.WithTTL`.
+
+The client can lose the lock, for example when it cannot reach the server. `lease.Context()` then ends with the cause `client.ErrLost`. Stop the work when this happens.
 
 ### Key/value client
 
@@ -110,6 +122,7 @@ err = lokkyClient.Put(ctx, "greeting", value+"!", version)
 | --- | --- |
 | `lokky.ErrNoKey` | The key does not exist. |
 | `lokky.ErrVersion` | The version does not match. Put wrote nothing. |
+| `lokky.ErrInvalidTTL` | The TTL is negative or over 49 days. |
 | `lokky.ErrMaybe` | The server may or may not have applied the write. Call `Get` to check. |
 
 The client retries network errors and 5xx responses until the context ends. Set a deadline.
@@ -165,15 +178,15 @@ To use your own storage, implement `lokky.KV`.
 | Failover | No. The server is a single point of failure. |
 | Durability | No. The server keeps data in memory only. |
 
-**Server unavailable:** clients cannot acquire or release locks. They retry until their context ends.
+**Server unavailable:** clients cannot acquire or release locks. A holder loses its lock when it cannot renew the lease within the TTL.
 
-**Server restart:** the server loses all locks. A second client can then acquire a lock while the first client still works under it. Do not use lokky where this can corrupt data.
+**Server restart:** the server loses all locks. Another client can acquire a lock at once, but the old holder only notices at its next renewal, up to a third of the TTL later. Do not use lokky where two holders can corrupt data.
 
 If you need high availability, use a replicated system such as etcd, Consul or ZooKeeper.
 
 ## Limitations
 
-- No leases. If the holder crashes, the lock stays held until you reset the key.
+- A lease does not stop a paused process. If a holder sleeps longer than the TTL, another client can take the lock before the first one notices.
 - No limit on the number of keys. Many writes can use up the server memory.
 - No authentication. The server listens on localhost by default.
 - No fairness. Any waiter can get the lock next.

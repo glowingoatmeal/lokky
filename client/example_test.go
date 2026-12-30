@@ -24,11 +24,12 @@ func ExampleLock() {
 	defer cancel()
 
 	lock := lokkyClient.NewLock("nightly-report")
-	if err := lock.Acquire(ctx); err != nil {
+	lease, err := lock.Acquire(ctx)
+	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println("only one of us is here")
-	if err := lock.Release(ctx); err != nil {
+	if err := lease.Release(ctx); err != nil {
 		log.Fatal(err)
 	}
 	// Output: only one of us is here

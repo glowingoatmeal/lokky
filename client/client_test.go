@@ -108,3 +108,32 @@ func TestClientWrongBaseURL(t *testing.T) {
 		}
 	}
 }
+
+func TestClientPutTTL(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, ctx := newTestClient(t, server.NewHandler(lokky.NewStore())), t.Context()
+		wantErr(t, c.PutTTL(ctx, "k", "a", 0, time.Second), nil)
+		time.Sleep(time.Second / 2)
+		if value, version, err := c.Get(ctx, "k"); value != "a" || version != 1 || err != nil {
+			t.Fatalf("before the TTL: %q, %d, %v", value, version, err)
+		}
+		time.Sleep(time.Second)
+		if value, version, err := c.Get(ctx, "k"); value != "" || version != 2 || err != nil {
+			t.Fatalf("after the TTL: %q, %d, %v", value, version, err)
+		}
+		wantErr(t, c.Put(ctx, "k", "b", 1), lokky.ErrVersion)
+		wantErr(t, c.Put(ctx, "k", "b", 2), nil)
+		time.Sleep(time.Hour)
+		if value, _, _ := c.Get(ctx, "k"); value != "b" {
+			t.Fatal("Put without a TTL expired")
+		}
+		for _, ttl := range []time.Duration{-1, 50 * 24 * time.Hour} {
+			wantErr(t, c.PutTTL(ctx, "k", "x", 3, ttl), lokky.ErrInvalidTTL)
+		}
+		wantErr(t, c.PutTTL(ctx, "k", "x", 3, 1), nil) // rounds up to 1ms
+		time.Sleep(time.Second)
+		if value, _, _ := c.Get(ctx, "k"); value != "" {
+			t.Fatal("a TTL under 1ms did not expire")
+		}
+	})
+}
