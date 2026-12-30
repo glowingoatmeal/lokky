@@ -167,9 +167,7 @@ To use your own storage, implement `lokky.KV`.
 
 ## Bring your own DB
 
-A paused process can lose its lock and still write to your database later. Use a fencing token to reject this write. Each new holder gets a higher token.
-
-`lease.Version` is the token. Add `epoch` and `version` columns to your table and check them in each write:
+Use `lease.Version` as a fencing token to reject writes from old lock holders. Add `epoch` and `version` columns to your table and check them in each write:
 
 ```go
 result, err := db.ExecContext(ctx, `
@@ -227,7 +225,7 @@ If you need high availability, use a replicated system such as etcd, Consul or Z
 
 ## Limitations
 
-- If a process pauses longer than the TTL, another client can take the lock before the first one notices. Use [fencing tokens](#bring-your-own-db).
+- Two clients can hold the same lock for a short time after a lease expires. Use [fencing tokens](#bring-your-own-db).
 - No limit on the number of keys. Many writes can use up the server memory.
 - No authentication. The server listens on localhost by default.
 - No fairness. Any waiter can get the lock next.
