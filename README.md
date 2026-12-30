@@ -167,7 +167,18 @@ To use your own storage, implement `lokky.KV`.
 
 ## Bring your own DB
 
-Use `lease.Version` as a fencing token to reject writes from old lock holders. Add `epoch` and `version` columns to your table and check them in each write:
+A lock with a TTL does not fully protect your database. For example:
+
+1. Client A acquires the lock, then stops responding for longer than the TTL, for example because of a long GC pause or a network problem.
+2. The lease expires and client B acquires the lock.
+3. Client B writes to the database.
+4. Client A resumes. It does not know yet that it lost the lock, so it writes too and overwrites the data from client B.
+
+lokky cannot prevent step 4, because client A writes directly to your database. The database has to reject the write, and for that it needs to know which client got the lock last.
+
+You can use the lock version for this. Every time a client acquires the lock, it gets a higher version than the previous holder, available as `lease.Version`. Save this version with the data, and only accept a write if its version is equal to or higher than the saved one. This is called a fencing token.
+
+Add `epoch` and `version` columns to your table and check them in each write:
 
 ```go
 result, err := db.ExecContext(ctx, `
