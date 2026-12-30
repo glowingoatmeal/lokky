@@ -11,7 +11,7 @@ Two ways to use it:
 - [Run as a server](#run-as-a-server): start the binary.
 - [Use as a library](#use-as-a-library): use the client and lock in your Go program, or build lokky into your own HTTP service.
 
-**Bring your own DB.** lokky decides who works, your database keeps the data. Lock versions work as [fencing tokens](#bring-your-own-db), so your database can reject late writes.
+**Bring your own DB.** Use lock versions as [fencing tokens](#bring-your-own-db) to reject late writes in your database.
 
 > Experimental. See [Limitations](#limitations).
 
@@ -189,7 +189,7 @@ If the update changes 0 rows, a newer holder wrote first. Stop the work.
 
 A restart resets version numbers. Pass a higher `-epoch` on each start, so new versions are always higher than old ones: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
 
-lokky does not care where the number comes from. For example, keep it in the same database:
+You can keep the number in the same database:
 
 ```sql
 CREATE TABLE lokky_epoch (epoch bigint NOT NULL);
