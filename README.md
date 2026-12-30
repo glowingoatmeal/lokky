@@ -170,7 +170,7 @@ To use your own storage, implement `lokky.KV`.
 
 If all your work fits in one database transaction, use the database's own locks. You don't need lokky.
 
-Use lokky when the work takes longer than you want to keep a transaction open. For example, a job reads orders, calls a payment API for ten minutes and then saves a report. The client holds the lokky lock for the whole job and renews it in the background, so the job can run longer than the 30-second TTL. The database locks the row only during the final `UPDATE`.
+Use lokky when the work takes longer than you want to keep a transaction open. For example, a job downloads orders from a slow API for ten minutes and then saves a report. The client holds the lokky lock for the whole job and renews it in the background, so the job can run longer than the 30-second TTL. The database locks the row only during the final `UPDATE`.
 
 There is one case to handle. Client A runs the job and freezes before the `UPDATE`. A frozen client cannot renew, so its lock expires after 30 seconds. Client B runs the job and saves a newer report. Then A wakes up and runs its `UPDATE`. For the database this is a normal update, so it replaces the newer report with the old one.
 
@@ -228,7 +228,9 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 | Data must survive a restart | A database, or etcd |
 | You already run Redis | A Redis lock (`SET key value NX PX 30000`). You have to write the renewal and the safe release yourself, or use a library. |
 
-Use lokky when you need a lock between several machines and don't want to run Redis or etcd only for that. lokky is one small binary, or a handler inside your own Go service. In return, you accept that a restart drops all locks.
+Use lokky when you need a lock between several machines and don't want to run Redis or etcd only for that. lokky is one small binary, or a handler inside your own Go service.
+
+A restart of the lokky server drops all locks, so a job can run twice at the same time for a few seconds, until the first client notices and stops. This is fine for jobs that are safe to run twice, such as refreshing a cache, building a report or deleting old files. If the job writes to a database, add [fencing tokens](#bring-your-own-db). Do not use lokky if a second run does damage that you cannot reject or undo, such as charging a customer twice.
 
 ## Distribution model
 
