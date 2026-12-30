@@ -167,9 +167,9 @@ To use your own storage, implement `lokky.KV`.
 
 ## Bring your own DB
 
-Two workers can overwrite each other's data in your database, even if both use the lock.
+If a client freezes while it holds the lock, it can overwrite another client's data in your database.
 
-Say worker A holds the lock and is about to save a report. Its machine freezes for a minute. The lock expires after 30 seconds, worker B takes it and saves a newer report. Then A wakes up and runs its `UPDATE`, and the newer report is gone.
+Say client A holds the lock and is about to save a report. It freezes for a minute. The lock expires after 30 seconds, client B takes it and saves a newer report. Then A wakes up and runs its `UPDATE`, and the newer report is gone.
 
 To prevent this, store the lock version in the same row as the report. B got the lock after A, so B has a higher version. When A tries to save, the database sees a higher version in the row and skips the update. A version used this way is called a fencing token.
 
