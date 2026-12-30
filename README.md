@@ -1,0 +1,134 @@
+# lokky
+
+Versioned key/value store and distributed lock over HTTP and JSON. Written in Go, no dependencies.
+
+Every key has a version. A write must include the current version, or it fails. The lock uses this.
+
+Two ways to use it:
+
+- [Run as a server](#run-as-a-server): start the binary.
+- [Use as a library](#use-as-a-library): import the lock, client or server in your Go program.
+
+> Experimental. See [Limitations](#limitations).
+
+## Run as a server
+
+Install and start (needs Go 1.27):
+
+```sh
+go install github.com/glowingoatmeal/lokky/cmd/lokky@latest
+lokky -addr 127.0.0.1:7070
+```
+
+Create a key. Version 0 means the key must not exist:
+
+```sh
+curl -X PUT localhost:7070/v1/keys/greeting -d '{"value":"hello","version":0}'
+# {"version":1}
+```
+
+Read it:
+
+```sh
+curl localhost:7070/v1/keys/greeting
+# {"value":"hello","version":1}
+```
+
+Update it with the current version:
+
+```sh
+curl -X PUT localhost:7070/v1/keys/greeting -d '{"value":"hi","version":1}'
+# {"version":2}
+```
+
+### API
+
+| Request | Body | Success |
+| --- | --- | --- |
+| `GET /v1/keys/{key}` | | `200 {"value":"hello","version":1}` |
+| `PUT /v1/keys/{key}` | `{"value":"hi","version":1}` | `200 {"version":2}` |
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 400 | `bad_request` | The key or JSON is not valid. |
+| 404 | `no_key` | The key does not exist. |
+| 409 | `version_mismatch` | The version does not match. The server wrote nothing. |
+| 413 | `too_large` | The body is over 1 MiB. |
+
+Errors look like `{"code":"no_key","message":"..."}`. Percent-encode keys, including `/`. Values must be valid UTF-8.
+
+## Use as a library
+
+```sh
+go get github.com/glowingoatmeal/lokky
+```
+
+| Package | Contents |
+| --- | --- |
+| `lokky` | `KV` interface and errors |
+| `lokky/client` | HTTP client and lock |
+| `lokky/server` | HTTP handler and in-memory store |
+
+### Lock
+
+Needs a running lokky server. Programs that use the same lock name exclude each other.
+
+```go
+c, err := client.New("http://localhost:7070")
+if err != nil {
+	return err
+}
+
+l := client.NewLock(c, "nightly-report")
+if err := l.Acquire(ctx); err != nil {
+	return err
+}
+defer l.Release(context.WithoutCancel(ctx))
+
+// do work
+```
+
+`Acquire` waits for the lock. `TryAcquire` does not wait.
+
+### Key/value client
+
+```go
+if err := c.Put(ctx, "greeting", "hello", 0); err != nil {
+	return err
+}
+value, version, err := c.Get(ctx, "greeting")
+if err != nil {
+	return err
+}
+err = c.Put(ctx, "greeting", value+"!", version)
+```
+
+| Error | Meaning |
+| --- | --- |
+| `lokky.ErrNoKey` | The key does not exist. |
+| `lokky.ErrVersion` | The version does not match. Put wrote nothing. |
+| `lokky.ErrMaybe` | The server may or may not have applied the write. Call `Get` to check. |
+
+The client retries network errors and 5xx responses until the context ends. Set a deadline.
+
+### Server inside your program
+
+`NewHandler` returns an `http.Handler`. Add your own middleware, for example for authentication.
+
+```go
+h := server.NewHandler(server.NewStore())
+err := http.ListenAndServe("127.0.0.1:7070", h)
+```
+
+To use your own storage, implement `lokky.KV` and pass it to `NewHandler`.
+
+## Limitations
+
+- No leases. If the holder crashes, the lock stays held until you reset the key.
+- One server, in memory. A restart loses all keys and locks.
+- No authentication. The server listens on localhost by default.
+- No fairness. Any waiter can get the lock next.
+
+## License
+
+[MIT](LICENSE)
