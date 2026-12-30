@@ -228,7 +228,7 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 | Data must survive a restart | A database, or etcd |
 | You already run Redis | A Redis lock (`SET key value NX PX 30000`). You have to write the renewal and the safe release yourself, or use a library. |
 
-lokky fits when several machines share long jobs, you want a small server with a Go client, and you can accept that a restart drops all locks.
+Use lokky when you need a lock between several machines and don't want to run Redis or etcd only for that. lokky is one small binary, or a handler inside your own Go service. In return, you accept that a restart drops all locks.
 
 ## Distribution model
 
