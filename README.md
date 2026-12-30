@@ -9,7 +9,7 @@ Every key has a version. A write must include the current version, or it fails. 
 - [Fencing tokens](#fencing-tokens): protect your database from old lock holders
 - [When not to use lokky](#when-not-to-use-lokky): alternatives
 
-> Experimental. See [Limitations](#limitations).
+> The server is for experiments and proofs of concept. For production, see [When not to use lokky](#when-not-to-use-lokky).
 
 ## Run as a server
 
@@ -166,19 +166,15 @@ mux.HandleFunc("GET /settings/{name}", func(writer http.ResponseWriter, request 
 
 To use your own storage, implement `lokky.KV`.
 
-## Fencing tokens
+## Fencing tokens 
+*Bring your own DB*  
 
-*Bring your own DB*
+If a client freeze while holding a lock and lease passed it still does the work.
+Client A runs the job and freezes before the update. A frozen client cannot renew, so its lock expires after 30 seconds. Client B runs the job and saves a newer data. Then A wakes up and finishes its update. For say the database this is a normal update, so it replaces the newer data with the older data.
 
-If all your work fits in one database transaction, use the database's own locks. You don't need lokky.
+To prevent this, we can store the lock version in the same row as the report. B got the lock after A, so B has a higher version. When A tries to save, the database sees a higher version in the row and skips the update. A version used this way is called a fencing token.
 
-Use lokky when the work takes longer than you want to keep a transaction open. For example, a job downloads orders from a slow API for ten minutes and then saves a report. The client holds the lokky lock for the whole job and renews it in the background, so the job can run longer than the 30-second TTL. The database locks the row only during the final `UPDATE`.
-
-There is one case to handle. Client A runs the job and freezes before the `UPDATE`. A frozen client cannot renew, so its lock expires after 30 seconds. Client B runs the job and saves a newer report. Then A wakes up and runs its `UPDATE`. For the database this is a normal update, so it replaces the newer report with the old one.
-
-To prevent this, store the lock version in the same row as the report. B got the lock after A, so B has a higher version. When A tries to save, the database sees a higher version in the row and skips the update. A version used this way is called a fencing token.
-
-The version is in `lease.Version`. Add `epoch` and `version` columns to your table and check them in each write:
+The version is in `lease.Version`. Add `epoch` and `version` columns to your DB and check them before write:
 
 ```go
 result, err := db.ExecContext(ctx, `
@@ -191,7 +187,7 @@ If the update changes 0 rows, a newer holder wrote first. Stop the work.
 
 ### Set the epoch
 
-A restart drops all locks and resets version numbers. The epoch keeps versions going up across restarts, so fencing tokens from before the restart stay valid for comparison. Pass a higher `-epoch` on each start: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
+A restart of the lokky server will drops all locks and resets version numbers as it doesnt persist the locks. The epoch prefix will update versions after a  restarts, so that combined token version is updated. Otherwise we will have locky storing  Pass a higher `-epoch` on each start: `8-1` is higher than `7-500`. Without the flag, do not use versions as fencing tokens.
 
 Example with the epoch in Postgres:
 
@@ -222,6 +218,7 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 | --- | --- |
 | All the work fits in one database transaction | Row locks, for example `SELECT ... FOR UPDATE` |
 | You already run Postgres and have a few long jobs | Advisory locks (`pg_advisory_lock`). Each lock keeps one database connection open for the whole job. |
+| All the clients share a database | A `locks` table with a name, a version and an expiry time. The locks survive a restart, and the version works as a fencing token. |
 | Workers take jobs from a table | `SELECT ... FOR UPDATE SKIP LOCKED`, or a job queue |
 | All the code runs in one process | `sync.Mutex` |
 | All the processes run on one machine | A file lock (`flock`) |
@@ -230,7 +227,7 @@ If you mount lokky in your own service, use `lokky.NewStore(lokky.WithEpoch(epoc
 | Data must survive a restart | A database, or etcd |
 | You already run Redis | A Redis lock (`SET key value NX PX 30000`). You have to write the renewal and the safe release yourself, or use a library. |
 
-Use lokky when you need a lock between several machines and don't want to run Redis or etcd only for that. lokky is one small binary, or a handler inside your own Go service.
+Use lokky to try out locks, leases and fencing tokens, or for a proof of concept that needs a lock between several machines without setting up Redis or etcd. lokky is one small binary, or a handler inside your own Go service.
 
 A restart of the lokky server drops all locks. With an [epoch](#set-the-epoch), versions still go up after the restart, so your database can reject writes from clients that held a lock before it. The locks themselves are lost, because there is no replication, so a job can run twice at the same time for a few seconds, until the first client notices and stops. This is fine for jobs that are safe to run twice, such as refreshing a cache, building a report or deleting old files. If the job writes to a database, add [fencing tokens](#fencing-tokens). Do not use lokky if a second run does damage that you cannot reject or undo, such as charging a customer twice.
 
