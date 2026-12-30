@@ -8,12 +8,41 @@ package lokky
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
 
-// Version is the number of writes made to a key. Version 0 means no key.
-type Version uint64
+// Version identifies a write to a key. Later writes have higher versions: compare
+// Epoch first, then Number. The text form is "7-12".
+type Version struct {
+	Epoch  uint64 // goes up when the server restarts, see [WithEpoch]
+	Number uint64 // number of writes to the key, 0 if the key does not exist
+}
+
+// String returns the text form of v.
+func (v Version) String() string {
+	return fmt.Sprintf("%d-%d", v.Epoch, v.Number)
+}
+
+// MarshalText returns the text form of v.
+func (v Version) MarshalText() ([]byte, error) {
+	return []byte(v.String()), nil
+}
+
+// UnmarshalText parses the text form.
+func (v *Version) UnmarshalText(text []byte) error {
+	epoch, number, _ := strings.Cut(string(text), "-")
+	parsedEpoch, err1 := strconv.ParseUint(epoch, 10, 64)
+	parsedNumber, err2 := strconv.ParseUint(number, 10, 64)
+	if err1 != nil || err2 != nil {
+		return fmt.Errorf("lokky: invalid version %q", text)
+	}
+	*v = Version{Epoch: parsedEpoch, Number: parsedNumber}
+	return nil
+}
 
 var (
 	// ErrNoKey means the key does not exist.
@@ -35,15 +64,16 @@ var (
 
 // KV is a versioned key/value store.
 type KV interface {
-	// Get returns the value and version of key, or ErrNoKey.
+	// Get returns the value and version of key. If the key does not exist, it
+	// returns ErrNoKey and the version to create the key with.
 	Get(ctx context.Context, key string) (string, Version, error)
 
 	// Put writes value if version matches the current version of key.
-	// The new version is version+1. Use version 0 to create a key.
+	// It adds 1 to Version.Number. Use Version{} to create a key.
 	Put(ctx context.Context, key, value string, version Version) error
 
 	// PutTTL is Put with a time limit. After ttl, the store clears the value
-	// and adds 1 to the version. A ttl of 0 means no limit.
+	// and adds 1 to Version.Number. A ttl of 0 means no limit.
 	PutTTL(ctx context.Context, key, value string, version Version, ttl time.Duration) error
 }
 
@@ -56,30 +86,44 @@ type entry struct {
 // Store is an in-memory [KV]. It is safe for concurrent use.
 // A restart loses all data.
 type Store struct {
+	epoch   uint64
 	mu      sync.RWMutex
 	entries map[string]entry
 }
 
 var _ KV = (*Store)(nil)
 
+// StoreOption configures a [Store].
+type StoreOption func(*Store)
+
+// WithEpoch sets the epoch of all versions. Pass a higher number each time the
+// program starts, so that versions never repeat. The default is 0.
+func WithEpoch(epoch uint64) StoreOption {
+	return func(s *Store) { s.epoch = epoch }
+}
+
 // NewStore returns an empty Store.
-func NewStore() *Store {
-	return &Store{entries: make(map[string]entry)}
+func NewStore(opts ...StoreOption) *Store {
+	s := &Store{entries: make(map[string]entry)}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Get implements [KV].
 func (s *Store) Get(ctx context.Context, key string) (string, Version, error) {
 	if err := ctx.Err(); err != nil {
-		return "", 0, err
+		return "", Version{}, err
 	}
 	if key == "" {
-		return "", 0, ErrInvalidKey
+		return "", Version{}, ErrInvalidKey
 	}
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	e, ok := s.load(key)
 	if !ok {
-		return "", 0, ErrNoKey
+		return "", e.version, ErrNoKey
 	}
 	return e.value, e.version, nil
 }
@@ -103,13 +147,14 @@ func (s *Store) PutTTL(ctx context.Context, key, value string, version Version, 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.load(key)
-	if !ok && version != 0 {
+	create := !ok && version == (Version{})
+	if !ok && version.Number != 0 {
 		return ErrNoKey
 	}
-	if e.version != version {
+	if !create && e.version != version {
 		return ErrVersion
 	}
-	e = entry{value: value, version: version + 1}
+	e = entry{value: value, version: e.version.next()}
 	if ttl > 0 {
 		e.expires = time.Now().Add(ttl)
 	}
@@ -117,12 +162,21 @@ func (s *Store) PutTTL(ctx context.Context, key, value string, version Version, 
 	return nil
 }
 
-// load returns the entry for key. An expired entry has no value and version+1.
+// load returns the entry for key. An expired entry has no value and the next
+// version. A missing entry has Number 0.
 // The caller must hold s.mu.
 func (s *Store) load(key string) (entry, bool) {
 	e, ok := s.entries[key]
 	if !e.expires.IsZero() && time.Now().After(e.expires) {
-		return entry{version: e.version + 1}, true
+		return entry{version: e.version.next()}, true
+	}
+	if !ok {
+		e.version.Epoch = s.epoch
 	}
 	return e, ok
+}
+
+func (v Version) next() Version {
+	v.Number++
+	return v
 }

@@ -42,7 +42,7 @@ func newTestClient(t *testing.T, h http.Handler) *Client {
 func TestClientRejectsInvalidUTF8(t *testing.T) {
 	c := newTestClient(t, server.NewHandler(lokky.NewStore()))
 	ctx := testContext(t)
-	if err := c.Put(ctx, "k", "\xff", 0); err == nil {
+	if err := c.Put(ctx, "k", "\xff", lokky.Version{}); err == nil {
 		t.Fatal("Put of invalid UTF-8 succeeded")
 	}
 	_, _, err := c.Get(ctx, "k")
@@ -62,9 +62,9 @@ func TestClientPutLostReplyIsMaybe(t *testing.T) {
 		h.ServeHTTP(w, r)
 	}))
 	ctx := testContext(t)
-	wantErr(t, c.Put(ctx, "k", "v", 0), lokky.ErrMaybe)
-	if value, version, _ := st.Get(ctx, "k"); value != "v" || version != 1 {
-		t.Fatalf("store has %q at %d, want v at 1", value, version)
+	wantErr(t, c.Put(ctx, "k", "v", lokky.Version{}), lokky.ErrMaybe)
+	if value, version, _ := st.Get(ctx, "k"); value != "v" || version.Number != 1 {
+		t.Fatalf("store has %q at %v, want v at 1", value, version)
 	}
 }
 
@@ -91,7 +91,7 @@ func TestClientPutRejectsOtherServer(t *testing.T) {
 	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("<html>"))
 	}))
-	if err := c.Put(testContext(t), "k", "v", 0); err == nil {
+	if err := c.Put(testContext(t), "k", "v", lokky.Version{}); err == nil {
 		t.Fatal("Put to another server succeeded")
 	}
 }
@@ -112,25 +112,25 @@ func TestClientWrongBaseURL(t *testing.T) {
 func TestClientPutTTL(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		c, ctx := newTestClient(t, server.NewHandler(lokky.NewStore())), t.Context()
-		wantErr(t, c.PutTTL(ctx, "k", "a", 0, time.Second), nil)
+		wantErr(t, c.PutTTL(ctx, "k", "a", lokky.Version{}, time.Second), nil)
 		time.Sleep(time.Second / 2)
-		if value, version, err := c.Get(ctx, "k"); value != "a" || version != 1 || err != nil {
-			t.Fatalf("before the TTL: %q, %d, %v", value, version, err)
+		if value, version, err := c.Get(ctx, "k"); value != "a" || version.Number != 1 || err != nil {
+			t.Fatalf("before the TTL: %q, %v, %v", value, version, err)
 		}
 		time.Sleep(time.Second)
-		if value, version, err := c.Get(ctx, "k"); value != "" || version != 2 || err != nil {
-			t.Fatalf("after the TTL: %q, %d, %v", value, version, err)
+		if value, version, err := c.Get(ctx, "k"); value != "" || version.Number != 2 || err != nil {
+			t.Fatalf("after the TTL: %q, %v, %v", value, version, err)
 		}
-		wantErr(t, c.Put(ctx, "k", "b", 1), lokky.ErrVersion)
-		wantErr(t, c.Put(ctx, "k", "b", 2), nil)
+		wantErr(t, c.Put(ctx, "k", "b", lokky.Version{Number: 1}), lokky.ErrVersion)
+		wantErr(t, c.Put(ctx, "k", "b", lokky.Version{Number: 2}), nil)
 		time.Sleep(time.Hour)
 		if value, _, _ := c.Get(ctx, "k"); value != "b" {
 			t.Fatal("Put without a TTL expired")
 		}
 		for _, ttl := range []time.Duration{-1, 50 * 24 * time.Hour} {
-			wantErr(t, c.PutTTL(ctx, "k", "x", 3, ttl), lokky.ErrInvalidTTL)
+			wantErr(t, c.PutTTL(ctx, "k", "x", lokky.Version{Number: 3}, ttl), lokky.ErrInvalidTTL)
 		}
-		wantErr(t, c.PutTTL(ctx, "k", "x", 3, 1), nil) // rounds up to 1ms
+		wantErr(t, c.PutTTL(ctx, "k", "x", lokky.Version{Number: 3}, 1), nil) // rounds up to 1ms
 		time.Sleep(time.Second)
 		if value, _, _ := c.Get(ctx, "k"); value != "" {
 			t.Fatal("a TTL under 1ms did not expire")

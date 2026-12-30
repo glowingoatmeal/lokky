@@ -51,12 +51,13 @@ type GetResponse struct {
 type PutRequest struct {
 	Key       string        `json:"key"`
 	Value     string        `json:"value"`
-	Version   lokky.Version `json:"version"`
+	Version   lokky.Version `json:"version,omitzero"`
 	TTLMillis uint32        `json:"ttl_ms,omitzero"` // 0 means no limit
 }
 
 // Error is the body of an error response.
 type Error struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string        `json:"code"`
+	Message string        `json:"message"`
+	Version lokky.Version `json:"version,omitzero"` // set for CodeNoKey in a get
 }

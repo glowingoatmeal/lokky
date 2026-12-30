@@ -81,7 +81,7 @@ func defaultHTTPClient() *http.Client {
 func (c *Client) Get(ctx context.Context, key string) (string, lokky.Version, error) {
 	var resp internal.GetResponse
 	if _, err := c.do(ctx, internal.GetPath, internal.GetRequest{Key: key}, &resp); err != nil {
-		return "", 0, err
+		return "", resp.Version, err
 	}
 	return resp.Value, resp.Version, nil
 }
@@ -167,6 +167,9 @@ func (c *Client) attempt(ctx context.Context, path string, body []byte, out any)
 	_ = json.Unmarshal(data, &e)
 	for _, we := range internal.Errors {
 		if e.Code == we.Code {
+			if get, ok := out.(*internal.GetResponse); ok {
+				get.Version = e.Version
+			}
 			return false, we.Err
 		}
 	}

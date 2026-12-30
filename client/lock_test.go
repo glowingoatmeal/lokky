@@ -171,16 +171,43 @@ func TestLeaseExpires(t *testing.T) {
 func TestLeaseLostOnRestart(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var handler atomic.Pointer[http.Handler]
-		handler.Store(new(server.NewHandler(lokky.NewStore())))
+		handler.Store(new(server.NewHandler(lokky.NewStore(lokky.WithEpoch(1)))))
 		c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			(*handler.Load()).ServeHTTP(w, r)
 		}))
+		for range 5 {
+			wantErr(t, acquire(t, c.NewLock("l")).Release(t.Context()), nil)
+		}
 		lease := acquire(t, c.NewLock("l"))
-		handler.Store(new(server.NewHandler(lokky.NewStore())))
+		if want := (lokky.Version{Epoch: 1, Number: 11}); lease.Version != want {
+			t.Errorf("first holder has version %v, want %v", lease.Version, want)
+		}
+		handler.Store(new(server.NewHandler(lokky.NewStore(lokky.WithEpoch(2)))))
+		next := acquire(t, c.NewLock("l"))
+		if want := (lokky.Version{Epoch: 2, Number: 1}); next.Version != want {
+			t.Errorf("holder after the restart has version %v, want %v", next.Version, want)
+		}
 		<-lease.Context().Done()
 		wantErr(t, context.Cause(lease.Context()), ErrLost)
 		wantErr(t, lease.Release(t.Context()), ErrLost)
+		wantErr(t, next.Release(t.Context()), nil)
 	})
+}
+
+// The server restarts between Get and Put in Acquire.
+func TestLockRestartDuringAcquire(t *testing.T) {
+	ctx, kv := testContext(t), &hookKV{KV: lokky.NewStore(lokky.WithEpoch(1))}
+	kv.put = func(ctx context.Context, k, v string, ver lokky.Version, ttl time.Duration) error {
+		restarted := lokky.NewStore(lokky.WithEpoch(2))
+		kv.KV, kv.put = restarted, restarted.PutTTL
+		return restarted.PutTTL(ctx, k, v, ver, ttl)
+	}
+	lease, err := newLock(kv, "l").TryAcquire(ctx)
+	wantErr(t, err, nil)
+	if want := (lokky.Version{Epoch: 2, Number: 1}); lease.Version != want {
+		t.Errorf("version %v, want %v", lease.Version, want)
+	}
+	wantErr(t, lease.Release(ctx), nil)
 }
 
 // flaky drops some requests and replies.

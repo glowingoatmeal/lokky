@@ -93,23 +93,29 @@ func (l *Lock) TryAcquire(ctx context.Context) (*Lease, error) {
 
 	token := rand.Text()
 	start := time.Now()
-	err = l.kv.PutTTL(ctx, l.name, token, version, l.ttl)
+	base := version
+	err = l.kv.PutTTL(ctx, l.name, token, base, l.ttl)
 	if errors.Is(err, lokky.ErrNoKey) {
 		return l.TryAcquire(ctx) // server restarted
 	}
 	if errors.Is(err, lokky.ErrMaybe) || errors.Is(err, lokky.ErrVersion) {
 		// Check if the server applied our write. A proxy can resend the
 		// request, so check on ErrVersion too.
-		value, _, err = l.kv.Get(ctx, l.name)
-		if errors.Is(err, lokky.ErrNoKey) || (err == nil && value != token) {
+		value, version, err = l.kv.Get(ctx, l.name)
+		if errors.Is(err, lokky.ErrNoKey) {
+			return l.TryAcquire(ctx) // server restarted
+		}
+		if err == nil && value != token {
 			return nil, ErrHeld
 		}
+	} else {
+		version.Number++
 	}
 	if err != nil {
-		l.abandon(ctx, token, version)
+		l.abandon(ctx, token, base)
 		return nil, err
 	}
-	return l.newLease(ctx, token, version+1, start.Add(l.ttl)), nil
+	return l.newLease(ctx, token, version, start.Add(l.ttl)), nil
 }
 
 // abandon frees the lock after a failed Put with unknown result.
@@ -128,6 +134,10 @@ func (l *Lock) abandon(ctx context.Context, token string, version lokky.Version)
 
 // Lease is a held lock. It renews itself until Release.
 type Lease struct {
+	// Version is the version of the lock when the client acquired it. Use it as
+	// a fencing token if the server sets an epoch.
+	Version lokky.Version
+
 	lock  *Lock
 	token string
 
@@ -142,7 +152,7 @@ type Lease struct {
 }
 
 func (l *Lock) newLease(ctx context.Context, token string, version lokky.Version, deadline time.Time) *Lease {
-	lease := &Lease{lock: l, token: token, renewDone: make(chan struct{})}
+	lease := &Lease{Version: version, lock: l, token: token, renewDone: make(chan struct{})}
 	lease.ctx, lease.cancel = context.WithCancelCause(ctx)
 
 	// Renew until Release, even if ctx ends first.
@@ -230,7 +240,7 @@ func (l *Lease) extend(ctx context.Context, version *lokky.Version, deadline tim
 	for {
 		err := kv.PutTTL(ctx, name, l.token, *version, l.lock.ttl)
 		if err == nil {
-			*version++
+			version.Number++
 			return nil
 		}
 		if errors.Is(err, lokky.ErrNoKey) {

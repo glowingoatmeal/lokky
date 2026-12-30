@@ -59,7 +59,7 @@ func Example_customAPI() {
 		fmt.Fprint(writer, value)
 	})
 
-	if err := store.Put(context.Background(), "theme", "dark", 0); err != nil {
+	if err := store.Put(context.Background(), "theme", "dark", lokky.Version{}); err != nil {
 		log.Fatal(err)
 	}
 	for _, path := range []string{"/settings/theme", "/settings/font"} {

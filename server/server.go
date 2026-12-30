@@ -16,7 +16,7 @@ const maxBodyBytes = 1 << 20
 // NewHandler serves kv over HTTP:
 //
 //	POST /v1/get   {"key": "..."}
-//	POST /v1/put   {"key": "...", "value": "...", "version": 0, "ttl_ms": 0}
+//	POST /v1/put   {"key": "...", "value": "...", "version": "0-1", "ttl_ms": 0}
 //
 // There is no authentication.
 func NewHandler(kv lokky.KV) http.Handler {
@@ -36,7 +36,7 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 	}
 	value, version, err := h.kv.Get(r.Context(), req.Key)
 	if err != nil {
-		writeError(w, err)
+		writeError(w, err, version)
 		return
 	}
 	writeJSON(w, http.StatusOK, internal.GetResponse{Value: value, Version: version})
@@ -49,7 +49,7 @@ func (h *handler) put(w http.ResponseWriter, r *http.Request) {
 	}
 	ttl := time.Duration(req.TTLMillis) * time.Millisecond
 	if err := h.kv.PutTTL(r.Context(), req.Key, req.Value, req.Version, ttl); err != nil {
-		writeError(w, err)
+		writeError(w, err, lokky.Version{})
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -71,7 +71,7 @@ func readJSON(w http.ResponseWriter, r *http.Request, req any) bool {
 	return false
 }
 
-func writeError(w http.ResponseWriter, err error) {
+func writeError(w http.ResponseWriter, err error, version lokky.Version) {
 	status, code := http.StatusInternalServerError, internal.CodeInternal
 	for _, we := range internal.Errors {
 		if errors.Is(err, we.Err) {
@@ -79,7 +79,7 @@ func writeError(w http.ResponseWriter, err error) {
 			break
 		}
 	}
-	writeJSON(w, status, internal.Error{Code: code, Message: err.Error()})
+	writeJSON(w, status, internal.Error{Code: code, Message: err.Error(), Version: version})
 }
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
